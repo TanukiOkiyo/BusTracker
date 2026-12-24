@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#183b35">
+<title>My Daily Commute</title>
+<style>
+:root{--ink:#183b35;--muted:#63736e;--bg:#f3f6f3;--line:#e1e9e3;--accent:#176b55;--soft:#eaf4ef;--warn:#a64b37}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#1d2b27;font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:850px;margin:auto;padding:24px 16px 48px}.top,.rowhead{display:flex;justify-content:space-between;align-items:center;gap:12px}
+h1{font-size:clamp(25px,5vw,34px);line-height:1.1;margin:0;color:var(--ink)}h2{font-size:18px;margin:0 0 14px;color:var(--ink)}.sub{color:var(--muted);margin:7px 0 0}.date{font-size:13px;color:var(--muted);text-align:right}
+.card{background:white;border:1px solid var(--line);border-radius:18px;padding:18px;margin:14px 0;box-shadow:0 4px 16px #183b3508}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.field label{display:block;font-size:13px;color:var(--muted);font-weight:650;margin-bottom:6px}
+select,input{width:100%;border:1px solid #ccd8d0;border-radius:10px;padding:12px;background:white;color:#1d2b27;font:inherit}
+button{border:0;border-radius:11px;padding:12px 14px;font:650 14px system-ui;cursor:pointer}.primary{background:var(--accent);color:white}.secondary{background:var(--soft);color:var(--ink)}.ghost{background:#f1f4f2;color:#43544e}.danger{background:#fff0ed;color:var(--warn)}
+.events{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.event{display:flex;flex-direction:column;align-items:flex-start;text-align:left;background:#f7faf8;border:1px solid var(--line);padding:13px;min-height:84px;width:100%}.event strong{font-size:14px;color:var(--ink)}.event span{font-size:13px;color:var(--muted);margin-top:5px}.event.done{background:var(--soft);border-color:#b9d8c8}.event.done span{color:var(--accent);font-weight:700}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.stat{background:#f7faf8;border-radius:12px;padding:12px}.stat b{display:block;font-size:22px;color:var(--ink)}.stat small{color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:13px;min-width:780px}th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-weight:650}.table-wrap{overflow-x:auto}.empty,.note{color:var(--muted)}.note{font-size:12px;margin-top:12px}.empty{padding:14px 0}.direction{display:flex;gap:8px}.direction button{flex:1;border:1px solid var(--line);background:#f7faf8;color:var(--ink)}.direction button.active{background:var(--soft);border-color:#9fcbb5;color:var(--accent)}
+@media(max-width:520px){.grid,.events{grid-template-columns:1fr 1fr}.stats{grid-template-columns:1fr 1fr}.card{padding:15px}.event{min-height:92px;padding:11px}.date{max-width:120px}.rowhead{align-items:flex-start;flex-wrap:wrap}}
+</style></head>
+<body><main>
+<div class="top"><div><h1>My Daily Commute</h1><p class="sub">Record your journey, one tap at a time.</p></div><div class="date" id="todayLabel"></div></div>
+<section class="card">
+<h2>Journey direction</h2><div class="direction"><button id="outbound" class="active">Home → Work</button><button id="inbound">Work → Home</button></div>
+<p class="note">Each direction is saved separately, even on the same date.</p>
+</section>
+<section class="card"><h2>Journey details</h2><div class="grid">
+<div class="field"><label for="bus">Bus number</label><select id="bus"><option>Bus 1</option><option>Bus 2</option><option>Bus 3</option><option>Other</option></select></div>
+<div class="field"><label for="seat">Bus seat</label><select id="seat"></select></div>
+</div></section>
+<section class="card"><div class="rowhead"><h2>Record journey times</h2><button class="ghost" id="clear">Clear this journey</button></div>
+<div class="events" id="events"></div><div class="actions"><button class="primary" id="save">Save journey</button><button class="secondary" id="next">Fill next missing time</button></div>
+<p class="note">Tap a milestone when it happens. The app records your device's local time. Use the time field below each milestone to correct it if needed.</p>
+</section>
+<section class="card"><h2>Journey summary</h2><div class="stats" id="stats"></div></section>
+<section class="card"><div class="rowhead"><h2>Journey history</h2><button class="secondary" id="csv">Export CSV</button></div><div class="table-wrap" id="history"></div>
+<p class="note">Records are saved in this browser on this device. Export a CSV backup to keep a copy or analyse it in Excel.</p></section>
+</main>
+<script>
+const stages=[['leftHome','Left home / work'],['atStop','Arrived at bus stop'],['busArrives','Bus arrives'],['busDestination','Bus arrived at destination'],['atWork','Arrived at work']];
+const $=id=>document.getElementById(id);
+const dateKey=()=>{let d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+const fmtTime=v=>v?new Date(v).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'—';
+const fmtDate=s=>new Date(s+'T12:00:00').toLocaleDateString([],{day:'2-digit',month:'short',year:'numeric'});
+const diff=(a,b)=>a&&b?Math.max(0,Math.round((new Date(b)-new Date(a))/60000)):null;
+const dur=n=>n===null?'—':`${Math.floor(n/60)?Math.floor(n/60)+'h ':''}${n%60}m`;
+let journeys=JSON.parse(localStorage.getItem('commuteJourneysV2')||'null');
+if(!journeys){const old=JSON.parse(localStorage.getItem('commuteEntries')||'[]');journeys=old.map(x=>({...x,direction:'outbound',id:x.date+'-outbound'}));}
+let direction='outbound', current;
+function persist(){localStorage.setItem('commuteJourneysV2',JSON.stringify(journeys))}
+function blank(){return {id:dateKey()+'-'+direction,date:dateKey(),direction,bus:$('bus').value,seat:$('seat').value||'1A',times:{}}}
+function load(){
+ current=journeys.find(x=>x.date===dateKey()&&x.direction===direction);
+ current=current?JSON.parse(JSON.stringify(current)):blank();
+ $('bus').value=current.bus||'Bus 1';$('seat').value=current.seat||'1A';render();
+}
+function render(){
+ $('outbound').classList.toggle('active',direction==='outbound');$('inbound').classList.toggle('active',direction==='inbound');
+ $('events').innerHTML='';
+ stages.forEach(([key,label],i)=>{
+  let wrap=document.createElement('div'),btn=document.createElement('button');wrap.className='field';btn.type='button';btn.className='event'+(current.times[key]?' done':'');
+  let strong=document.createElement('strong'),span=document.createElement('span');strong.textContent=label;span.textContent=current.times[key]?fmtTime(current.times[key]):'Tap to record time';btn.append(strong,span);
+  btn.onclick=()=>{current.times[key]=new Date().toISOString();render()};
+  let edit=document.createElement('input');edit.type='time';edit.setAttribute('aria-label','Edit '+label);
+  if(current.times[key]){let d=new Date(current.times[key]);edit.value=`${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`}
+  edit.onchange=()=>{if(edit.value){let [h,m]=edit.value.split(':').map(Number),d=new Date();d.setHours(h,m,0,0);current.times[key]=d.toISOString();render()}};
+  wrap.append(btn,edit);$('events').append(wrap);
+ });
+ const t=current.times,s={toStop:diff(t.leftHome,t.atStop),wait:diff(t.atStop,t.busArrives),onBus:diff(t.busArrives,t.busDestination),toFinal:diff(t.busDestination,t.atWork),total:diff(t.leftHome,t.atWork)};
+ $('stats').innerHTML=[['Total journey',s.total],['Waiting for bus',s.wait],['Time on bus',s.onBus]].map(([l,n])=>`<div class="stat"><b>${dur(n)}</b><small>${l}</small></div>`).join('');
+}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function renderHistory(){
+ let list=[...journeys].sort((a,b)=>b.date.localeCompare(a.date)||a.direction.localeCompare(b.direction));
+ if(!list.length){$('history').innerHTML='<div class="empty">No saved journeys yet. Record your first journey above.</div>';return}
+ let rows=list.map(x=>{let t=x.times||{},total=diff(t.leftHome,t.atWork);return `<tr><td>${fmtDate(x.date)}</td><td>${x.direction==='outbound'?'Home → Work':'Work → Home'}</td><td>${fmtTime(t.leftHome)}</td><td>${fmtTime(t.atStop)}</td><td>${fmtTime(t.busArrives)}</td><td>${esc(x.bus)}</td><td>${esc(x.seat)}</td><td>${fmtTime(t.busDestination)}</td><td>${fmtTime(t.atWork)}</td><td>${dur(total)}</td><td><button class="danger" data-delete="${esc(x.id)}">Delete</button></td></tr>`}).join('');
+ $('history').innerHTML=`<table><thead><tr><th>Date</th><th>Direction</th><th>Start</th><th>At stop</th><th>Bus arrives</th><th>Bus</th><th>Seat</th><th>Bus at destination</th><th>Final arrival</th><th>Total</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
+ $('history').querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>{if(confirm('Delete this journey?')){journeys=journeys.filter(x=>x.id!==b.dataset.delete);persist();load();renderHistory()}});
+}
+$('outbound').onclick=()=>{direction='outbound';load()};$('inbound').onclick=()=>{direction='inbound';load()};
+$('bus').onchange=()=>current.bus=$('bus').value;$('seat').onchange=()=>current.seat=$('seat').value;
+$('save').onclick=()=>{current.bus=$('bus').value;current.seat=$('seat').value;let i=journeys.findIndex(x=>x.id===current.id);if(i<0)journeys.push(current);else journeys[i]=current;persist();renderHistory();alert('Journey saved.')};
+$('clear').onclick=()=>{if(confirm('Clear the times for this direction today?')){current=blank();render()}};
+$('next').onclick=()=>{let n=stages.find(([k])=>!current.times[k]);if(n){current.times[n[0]]=new Date().toISOString();render()}else alert('All five times are recorded.')};
+$('csv').onclick=()=>{let cols=['Date','Direction','Start time','Arrived at bus stop','Bus arrives','Bus number','Seat','Bus arrived at destination','Final arrival','Total minutes','Waiting minutes','On bus minutes'];
+let rows=journeys.map(x=>{let t=x.times||{};return [x.date,x.direction==='outbound'?'Home to Work':'Work to Home',fmtTime(t.leftHome),fmtTime(t.atStop),fmtTime(t.busArrives),x.bus,x.seat,fmtTime(t.busDestination),fmtTime(t.atWork),diff(t.leftHome,t.atWork),diff(t.atStop,t.busArrives),diff(t.busArrives,t.busDestination)]});
+let content=[cols,...rows].map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');let blob=new Blob(['\ufeff'+content],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='commute-history.csv';a.click();URL.revokeObjectURL(url)};
+for(let n=1;n<=12;n++)for(let c of 'ABCD'){let o=document.createElement('option');o.value=n+c;o.textContent=n+c;$('seat').append(o)}
+$('todayLabel').textContent=new Date().toLocaleDateString([],{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+load();renderHistory();
+</script></body></html>
